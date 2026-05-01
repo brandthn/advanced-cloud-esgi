@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Telecom Churn — Plateforme de rétention client</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    .hidden { display: none !important; }
+
+    /* ---------------- Login ---------------- */
+    #login-screen {
+      min-height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 2rem;
+    }
+    #login-screen h1 {
+      font-size: 2.5rem; margin-bottom: 0.5rem;
+      background: linear-gradient(135deg, #60a5fa, #a78bfa);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    #login-screen .subtitle { color: #94a3b8; margin-bottom: 3rem; font-size: 1.1rem; }
+    .operator-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: 1.5rem; max-width: 600px; width: 100%;
+    }
+    .operator-btn {
+      padding: 2rem; border-radius: 16px; border: 2px solid transparent;
+      background: #1e293b; color: #e2e8f0; font-size: 1.25rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+      display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+    }
+    .operator-btn:hover {
+      transform: translateY(-3px); border-color: var(--brand-color);
+      box-shadow: 0 10px 30px -10px var(--brand-color);
+    }
+    .operator-btn .logo {
+      width: 60px; height: 60px; border-radius: 50%;
+      background: var(--brand-color);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.5rem; font-weight: 800; color: white; margin-bottom: 0.5rem;
+    }
+
+    /* ---------------- Topbar ---------------- */
+    .topbar {
+      background: #1e293b; border-bottom: 1px solid #334155;
+      padding: 1rem 2rem;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .topbar .brand { display: flex; align-items: center; gap: 0.75rem; font-weight: 700; font-size: 1.15rem; }
+    .topbar .brand .logo {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--brand-color, #60a5fa);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; color: white;
+    }
+    .topbar .actions { display: flex; align-items: center; gap: 1rem; color: #94a3b8; font-size: 0.9rem; }
+    .topbar button {
+      background: #334155; color: #e2e8f0; border: none;
+      padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; font-size: 0.85rem;
+    }
+    .topbar button:hover { background: #475569; }
+
+    /* ---------------- Tabs ---------------- */
+    .tabs {
+      background: #1e293b; padding: 0 2rem;
+      display: flex; gap: 0.5rem; border-bottom: 1px solid #334155;
+    }
+    .tab {
+      padding: 1rem 1.5rem; cursor: pointer;
+      border-bottom: 3px solid transparent;
+      color: #94a3b8; font-weight: 500; transition: all 0.2s;
+    }
+    .tab.active { color: var(--brand-color, #60a5fa); border-bottom-color: var(--brand-color, #60a5fa); }
+
+    .container { padding: 2rem; max-width: 1400px; margin: 0 auto; }
+
+    /* ---------------- KPIs ---------------- */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem; margin-bottom: 2rem;
+    }
+    .kpi { background: #1e293b; border-radius: 12px; padding: 1.25rem; border: 1px solid #334155; }
+    .kpi .label { color: #94a3b8; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+    .kpi .value { font-size: 2rem; font-weight: 700; color: #f1f5f9; }
+    .kpi .value.warn { color: #fbbf24; }
+    .kpi .value.alert { color: #f87171; }
+    .kpi .value.ok { color: #4ade80; }
+    .kpi .value.critical { color: #ef4444; }
+    .kpi .sub { color: #64748b; font-size: 0.8rem; margin-top: 0.25rem; }
+
+    /* ---------------- Risk bands ---------------- */
+    .risk-bands { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 2rem; }
+    .risk-card {
+      border-radius: 12px; padding: 1.25rem;
+      border-left: 4px solid;
+      background: #1e293b; border: 1px solid #334155;
+    }
+    .risk-card.critical { border-left-color: #ef4444; }
+    .risk-card.high     { border-left-color: #f59e0b; }
+    .risk-card.medium   { border-left-color: #3b82f6; }
+    .risk-card.low      { border-left-color: #4ade80; }
+    .risk-card .count   { font-size: 2rem; font-weight: 700; }
+    .risk-card .label   { color: #94a3b8; font-size: 0.85rem; font-weight: 600; }
+    .risk-card .action  { color: #cbd5e1; font-size: 0.8rem; margin-top: 0.25rem; }
+
+    /* ---------------- Cards / charts ---------------- */
+    .card { background: #1e293b; border-radius: 12px; padding: 1.5rem; border: 1px solid #334155; margin-bottom: 1.5rem; }
+    .card h2 { font-size: 1.1rem; margin-bottom: 1rem; color: #f1f5f9; }
+    .card h2 .muted { color: #64748b; font-weight: 400; font-size: 0.85rem; margin-left: 0.5rem; }
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 1.5rem; }
+    .chart-container { position: relative; height: 320px; }
+
+    /* ---------------- Tables ---------------- */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.05em; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr:hover { background: #273548; }
+    .bar-cell {
+      background: linear-gradient(to right, var(--brand-color, #60a5fa) var(--pct), transparent var(--pct));
+      background-color: #334155; border-radius: 4px;
+      padding: 0.4rem 0.75rem; color: white; font-weight: 600;
+    }
+    .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+    .badge.critical { background: #7f1d1d; color: #fca5a5; }
+    .badge.high     { background: #78350f; color: #fcd34d; }
+    .badge.medium   { background: #1e3a8a; color: #93c5fd; }
+    .badge.low      { background: #14532d; color: #86efac; }
+
+    .toolbar { display: flex; gap: 0.75rem; margin-bottom: 1rem; align-items: center; flex-wrap: wrap; }
+    .toolbar input {
+      background: #0f172a; border: 1px solid #334155; color: #e2e8f0;
+      padding: 0.5rem 0.75rem; border-radius: 8px; font-size: 0.9rem; min-width: 220px;
+    }
+    .toolbar .btn-export {
+      background: var(--brand-color, #60a5fa); color: white; border: none;
+      padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; font-weight: 600;
+    }
+    .toolbar .count { color: #94a3b8; font-size: 0.85rem; margin-left: auto; }
+
+    .loading, .error { text-align: center; padding: 3rem; color: #94a3b8; }
+    .error { color: #f87171; }
+    code { background: #0f172a; padding: 0.1rem 0.4rem; border-radius: 4px; font-size: 0.85em; }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================ -->
+  <!-- LOGIN SCREEN -->
+  <!-- ============================================================ -->
+  <div id="login-screen">
+    <h1>Telecom Churn — Plateforme de rétention</h1>
+    <p class="subtitle">Sélectionnez votre opérateur pour accéder à votre tableau de bord</p>
+    <div class="operator-grid" id="operator-grid"></div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- DASHBOARD -->
+  <!-- ============================================================ -->
+  <div id="dashboard" class="hidden">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo" id="brand-logo"></div>
+        <span id="brand-name">—</span>
+        <span style="color:#64748b;font-weight:400;">· Plateforme de rétention</span>
+      </div>
+      <div class="actions">
+        <span id="last-update">—</span>
+        <button onclick="refresh()">🔄 Rafraîchir</button>
+        <button onclick="logout()">Déconnexion</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" data-tab="actions" onclick="switchTab('actions')">
+        🚨 Actions urgentes
+      </div>
+      <div class="tab" data-tab="trends" onclick="switchTab('trends')">
+        📈 Tendances internes
+      </div>
+    </div>
+
+    <div class="container">
+      <div id="tab-actions">
+        <div id="actions-content" class="loading">Chargement…</div>
+      </div>
+      <div id="tab-trends" class="hidden">
+        <div id="trends-content" class="loading">Chargement…</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Configuration : opérateurs (encodage alphabétique LabelEncoder)
+    //   0 = Airtel, 1 = BSNL, 2 = Reliance Jio, 3 = Vodafone
+    // =========================================================================
+    const OPERATORS = [
+      { id: 'airtel',   name: 'Airtel',       encoded: 0, color: '#ef4444', initials: 'A' },
+      { id: 'bsnl',     name: 'BSNL',         encoded: 1, color: '#f59e0b', initials: 'B' },
+      { id: 'reliance', name: 'Reliance Jio', encoded: 2, color: '#3b82f6', initials: 'R' },
+      { id: 'vodafone', name: 'Vodafone',     encoded: 3, color: '#dc2626', initials: 'V' },
+    ];
+
+    const RISK_DEFS = {
+      critical: { label: 'Critique', color: '#ef4444', action: 'Appel sous 24h', cls: 'critical', min: 0.80 },
+      high:     { label: 'Élevé',    color: '#f59e0b', action: 'Offre rétention proactive', cls: 'high', min: 0.60 },
+      medium:   { label: 'Moyen',    color: '#3b82f6', action: 'Surveillance renforcée', cls: 'medium', min: 0.40 },
+      low:      { label: 'Faible',   color: '#4ade80', action: 'Pas d\'action requise', cls: 'low', min: 0.0 },
+    };
+    const AGE_BUCKETS    = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'];
+    const SALARY_BUCKETS = ['Bas', 'Moyen-bas', 'Moyen', 'Moyen-haut', 'Haut'];
+    const REFRESH_INTERVAL_MS = 30000;
+
+    let currentOp = null;
+    let chartInstances = {};
+    let refreshTimer = null;
+    let lastTopAtRisk = [];   // pour export CSV et filtre
+
+    // =========================================================================
+    // Login
+    // =========================================================================
+    function renderLogin() {
+      document.getElementById('operator-grid').innerHTML = OPERATORS.map(op => `
+        <button class="operator-btn" style="--brand-color:${op.color}" onclick="login('${op.id}')">
+          <div class="logo" style="background:${op.color}">${op.initials}</div>
+          <div>${op.name}</div>
+        </button>
+      `).join('');
+    }
+    function login(opId) {
+      localStorage.setItem('telecom_op', opId);
+      currentOp = OPERATORS.find(o => o.id === opId);
+      showDashboard();
+    }
+    function logout() {
+      localStorage.removeItem('telecom_op');
+      currentOp = null;
+      if (refreshTimer) clearInterval(refreshTimer);
+      Object.values(chartInstances).forEach(c => c.destroy());
+      chartInstances = {};
+      document.getElementById('dashboard').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+    }
+    function showDashboard() {
+      document.documentElement.style.setProperty('--brand-color', currentOp.color);
+      document.getElementById('brand-logo').textContent = currentOp.initials;
+      document.getElementById('brand-logo').style.background = currentOp.color;
+      document.getElementById('brand-name').textContent = currentOp.name;
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+      refresh();
+      refreshTimer = setInterval(refresh, REFRESH_INTERVAL_MS);
+    }
+
+    // =========================================================================
+    // Fetch
+    // =========================================================================
+    async function fetchMetrics() {
+      const res = await fetch('/predictions/metrics.json?ts=' + Date.now());
+      if (!res.ok) throw new Error(`HTTP ${res.status} sur metrics.json`);
+      return res.json();
+    }
+    async function fetchGold() {
+      const res = await fetch('/gold/customer_churn_gold.csv?ts=' + Date.now());
+      if (!res.ok) throw new Error(`HTTP ${res.status} sur gold.csv`);
+      const text = await res.text();
+      return new Promise(resolve => {
+        Papa.parse(text, { header: true, dynamicTyping: true, skipEmptyLines: true,
+          complete: r => resolve(r.data) });
+      });
+    }
+
+    function refresh() {
+      document.getElementById('last-update').textContent =
+        '⏱ ' + new Date().toLocaleTimeString('fr-FR');
+      const tab = document.querySelector('.tab.active').dataset.tab;
+      if (tab === 'actions') renderActions();
+      else                   renderTrends();
+    }
+    function switchTab(tab) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+      document.getElementById('tab-actions').classList.toggle('hidden', tab !== 'actions');
+      document.getElementById('tab-trends').classList.toggle('hidden',  tab !== 'trends');
+      refresh();
+    }
+
+    // =========================================================================
+    // ACTIONS URGENTES — Vue opérationnelle (top at-risk, risk bands, distribution)
+    // =========================================================================
+    async function renderActions() {
+      const root = document.getElementById('actions-content');
+      try {
+        const m = await fetchMetrics();
+        const p = m.partners && m.partners[String(currentOp.encoded)];
+        if (!p) {
+          root.innerHTML = `<div class="error">Aucune donnée disponible pour ${currentOp.name} dans le dernier run d'inférence.</div>`;
+          return;
+        }
+        lastTopAtRisk = p.top_at_risk || [];
+
+        const churnPct  = (p.predicted_churn_rate * 100).toFixed(2);
+        const totalHigh = p.risk_bands.critical + p.risk_bands.high;
+        const churnCls  = p.predicted_churn_rate >= 0.20 ? 'alert' : p.predicted_churn_rate >= 0.15 ? 'warn' : 'ok';
+
+        root.innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="label">Clients à contacter (haute priorité)</div>
+              <div class="value critical">${totalHigh.toLocaleString('fr-FR')}</div>
+              <div class="sub">score ≥ 0.60 — action immédiate</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Taux de churn prédit</div>
+              <div class="value ${churnCls}">${churnPct}%</div>
+              <div class="sub">sur ${p.n_customers.toLocaleString('fr-FR')} clients scorés</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Score moyen de risque</div>
+              <div class="value">${p.score_stats.mean.toFixed(3)}</div>
+              <div class="sub">P90 = ${p.score_stats.p90.toFixed(3)}</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Dernier run</div>
+              <div class="value" style="font-size:1.4rem">${m.inference_dt}</div>
+              <div class="sub">modèle ${m.model_version} · seuil ${m.threshold.toFixed(2)}</div>
+            </div>
+          </div>
+
+          <div class="risk-bands">
+            ${['critical', 'high', 'medium', 'low'].map(k => {
+              const def = RISK_DEFS[k];
+              return `
+                <div class="risk-card ${def.cls}">
+                  <div class="label" style="color:${def.color}">${def.label.toUpperCase()}</div>
+                  <div class="count">${p.risk_bands[k].toLocaleString('fr-FR')}</div>
+                  <div class="action">${def.action}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="card">
+            <h2>🎯 Top 50 clients à contacter en priorité <span class="muted">— triés par score décroissant</span></h2>
+            <div class="toolbar">
+              <input id="search-input" type="text" placeholder="Filtrer par customer_id…" oninput="filterTopAtRisk(this.value)" />
+              <button class="btn-export" onclick="exportTopAtRiskCsv()">⬇ Exporter CSV</button>
+              <span class="count" id="row-count"></span>
+            </div>
+            <div class="table-wrap">
+              <table id="top-at-risk-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Customer ID</th>
+                    <th>Niveau</th>
+                    <th class="num">Score</th>
+                    <th class="num">Âge</th>
+                    <th class="num">ARPU (₹)</th>
+                    <th class="num">Calls</th>
+                    <th class="num">SMS</th>
+                    <th class="num">Data</th>
+                    <th class="num">Dépendants</th>
+                    <th class="num">Ancienneté (j)</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="top-at-risk-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-grid">
+            <div class="card">
+              <h2>Distribution des scores de churn <span class="muted">— ${p.n_customers.toLocaleString('fr-FR')} clients</span></h2>
+              <div class="chart-container"><canvas id="chart-histogram"></canvas></div>
+            </div>
+            <div class="card">
+              <h2>Statistiques des scores</h2>
+              <div class="chart-container"><canvas id="chart-percentiles"></canvas></div>
+            </div>
+          </div>
+        `;
+
+        renderTopAtRiskRows(lastTopAtRisk);
+
+        // Histogramme
+        const hist = p.score_histogram || [];
+        renderBar('chart-histogram',
+          hist.map(b => `${b.bin_min.toFixed(1)}-${b.bin_max.toFixed(1)}`),
+          hist.map(b => b.count),
+          'Nb clients');
+
+        // Percentiles
+        renderBar('chart-percentiles',
+          ['Moyen', 'P50', 'P90', 'P99'],
+          [p.score_stats.mean, p.score_stats.p50, p.score_stats.p90, p.score_stats.p99],
+          'Score');
+      } catch (err) {
+        root.innerHTML = `<div class="error">⚠ Impossible de charger les actions : ${err.message}<br>
+          <small>Vérifiez que <code>predictions/metrics.json</code> existe en S3.</small></div>`;
+      }
+    }
+
+    function renderTopAtRiskRows(rows) {
+      const body = document.getElementById('top-at-risk-body');
+      const fmt   = n => n != null ? Math.round(n).toLocaleString('fr-FR') : '—';
+      const fmtF  = n => n != null ? Number(n).toFixed(2) : '—';
+      body.innerHTML = rows.map((r, i) => {
+        const level =
+          r.churn_score >= 0.80 ? RISK_DEFS.critical
+        : r.churn_score >= 0.60 ? RISK_DEFS.high
+        : r.churn_score >= 0.40 ? RISK_DEFS.medium
+        : RISK_DEFS.low;
+        return `
+          <tr>
+            <td>${i + 1}</td>
+            <td><code>${r.customer_id ?? '—'}</code></td>
+            <td><span class="badge ${level.cls}">${level.label}</span></td>
+            <td class="num"><strong>${fmtF(r.churn_score)}</strong></td>
+            <td class="num">${r.age ?? '—'}</td>
+            <td class="num">${fmt(r.estimated_salary)}</td>
+            <td class="num">${fmt(r.calls_made)}</td>
+            <td class="num">${fmt(r.sms_sent)}</td>
+            <td class="num">${fmt(r.data_used)}</td>
+            <td class="num">${r.num_dependents ?? '—'}</td>
+            <td class="num">${fmt(r.days_since_registration)}</td>
+            <td>${level.action}</td>
+          </tr>
+        `;
+      }).join('');
+      document.getElementById('row-count').textContent = `${rows.length} clients affichés`;
+    }
+
+    function filterTopAtRisk(query) {
+      const q = (query || '').toLowerCase().trim();
+      const filtered = q
+        ? lastTopAtRisk.filter(r => String(r.customer_id ?? '').toLowerCase().includes(q))
+        : lastTopAtRisk;
+      renderTopAtRiskRows(filtered);
+    }
+
+    function exportTopAtRiskCsv() {
+      if (!lastTopAtRisk.length) return;
+      const headers = ['customer_id', 'churn_score', 'age', 'estimated_salary',
+                       'calls_made', 'sms_sent', 'data_used',
+                       'num_dependents', 'days_since_registration'];
+      const csv = [headers.join(',')]
+        .concat(lastTopAtRisk.map(r => headers.map(h => r[h] ?? '').join(',')))
+        .join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url;
+      a.download = `top_at_risk_${currentOp.id}_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // TENDANCES INTERNES — Vue analytics historique (gold) + segments à risque
+    // =========================================================================
+    async function renderTrends() {
+      const root = document.getElementById('trends-content');
+      try {
+        const [m, gold] = await Promise.all([fetchMetrics(), fetchGold()]);
+        const p = m.partners && m.partners[String(currentOp.encoded)];
+        const rows = gold.filter(r => r.telecom_partner === currentOp.name);
+        if (!rows.length || !p) {
+          root.innerHTML = `<div class="error">Aucune donnée pour ${currentOp.name}.</div>`;
+          return;
+        }
+
+        const totalCustomers = rows.reduce((s, r) => s + (r.total_customers || 0), 0);
+        const totalChurned   = rows.reduce((s, r) => s + (r.churned_customers || 0), 0);
+        const histChurnRate  = totalCustomers ? totalChurned / totalCustomers : 0;
+        const predChurnRate  = p.predicted_churn_rate;
+        const drift          = predChurnRate - histChurnRate;
+        const driftCls       = Math.abs(drift) > 0.05 ? 'alert' : Math.abs(drift) > 0.02 ? 'warn' : 'ok';
+        const avgSalary      = weightedAvg(rows, 'avg_estimated_salary', 'total_customers');
+        const avgData        = weightedAvg(rows, 'avg_data_used',        'total_customers');
+
+        const byState = aggregate(rows, 'state').sort((a,b) => b.churn_rate - a.churn_rate);
+        const topStates = byState.slice(0, 10);
+        const maxStateChurn = Math.max(...topStates.map(s => s.churn_rate));
+        const byGender = aggregate(rows, 'gender');
+        const ageOrder = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'];
+        const byAge = aggregate(rows, 'age_bucket').sort((a,b) => ageOrder.indexOf(a.key) - ageOrder.indexOf(b.key));
+
+        root.innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="label">Base clients (historique)</div>
+              <div class="value">${totalCustomers.toLocaleString('fr-FR')}</div>
+              <div class="sub">${totalChurned.toLocaleString('fr-FR')} clients perdus</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Taux churn historique</div>
+              <div class="value">${(histChurnRate * 100).toFixed(2)}%</div>
+              <div class="sub">données réelles agrégées (EMR)</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Taux churn prédit</div>
+              <div class="value">${(predChurnRate * 100).toFixed(2)}%</div>
+              <div class="sub">dernière inférence</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Dérive (prédit − historique)</div>
+              <div class="value ${driftCls}">${(drift * 100 >= 0 ? '+' : '') + (drift * 100).toFixed(2)}%</div>
+              <div class="sub">${Math.abs(drift) > 0.05 ? 'Re-train recommandé' : 'Modèle stable'}</div>
+            </div>
+            <div class="kpi">
+              <div class="label">ARPU moyen</div>
+              <div class="value" style="font-size:1.5rem">₹ ${Math.round(avgSalary).toLocaleString('fr-FR')}</div>
+              <div class="sub">salaire estimé pondéré</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Conso data moyenne</div>
+              <div class="value" style="font-size:1.5rem">${Math.round(avgData).toLocaleString('fr-FR')}</div>
+              <div class="sub">unités</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>📍 Top 10 états par taux de churn historique</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>État</th>
+                    <th class="num">Clients</th>
+                    <th class="num">Perdus</th>
+                    <th>Taux de churn</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${topStates.map(s => `
+                    <tr>
+                      <td>${s.key}</td>
+                      <td class="num">${s.total.toLocaleString('fr-FR')}</td>
+                      <td class="num">${s.churned.toLocaleString('fr-FR')}</td>
+                      <td><div class="bar-cell" style="--pct:${(s.churn_rate / maxStateChurn * 100).toFixed(0)}%">${(s.churn_rate * 100).toFixed(2)}%</div></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-grid">
+            <div class="card">
+              <h2>Churn historique par genre</h2>
+              <div class="chart-container"><canvas id="chart-gender"></canvas></div>
+            </div>
+            <div class="card">
+              <h2>Churn historique par tranche d'âge</h2>
+              <div class="chart-container"><canvas id="chart-age"></canvas></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>🎯 Segments les plus à risque <span class="muted">— score moyen prédit + nb clients à risque (≥ 0.6)</span></h2>
+            ${renderSegmentsHtml(p.segments)}
+          </div>
+        `;
+
+        renderBar('chart-gender',
+          byGender.map(g => g.key === 'F' ? 'Femmes' : g.key === 'M' ? 'Hommes' : g.key),
+          byGender.map(g => g.churn_rate * 100),
+          'Taux churn (%)');
+        renderBar('chart-age',
+          byAge.map(a => a.key),
+          byAge.map(a => a.churn_rate * 100),
+          'Taux churn (%)');
+      } catch (err) {
+        root.innerHTML = `<div class="error">⚠ Impossible de charger les tendances : ${err.message}</div>`;
+      }
+    }
+
+    function renderSegmentsHtml(segments) {
+      if (!segments) return '<div class="loading">Pas de découpe par segment dans ce run.</div>';
+      const blocks = [];
+      if (segments.by_age_bucket) {
+        blocks.push(`
+          <h3 style="margin: 1rem 0 0.5rem; color:#94a3b8; font-size:0.9rem; text-transform:uppercase;">Par tranche d'âge</h3>
+          ${segmentTable(segments.by_age_bucket, AGE_BUCKETS)}
+        `);
+      }
+      if (segments.by_salary_bucket) {
+        blocks.push(`
+          <h3 style="margin: 1rem 0 0.5rem; color:#94a3b8; font-size:0.9rem; text-transform:uppercase;">Par segment de revenu</h3>
+          ${segmentTable(segments.by_salary_bucket, SALARY_BUCKETS)}
+        `);
+      }
+      return blocks.join('') || '<div class="loading">Aucun segment disponible.</div>';
+    }
+
+    function segmentTable(rows, labels) {
+      const maxScore = Math.max(...rows.map(r => r.mean_score));
+      return `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Segment</th>
+                <th class="num">Clients</th>
+                <th class="num">Score moyen</th>
+                <th>Risque relatif</th>
+                <th class="num">Nb à risque (≥0.6)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr>
+                  <td>${labels[r.bucket] ?? 'Bucket ' + r.bucket}</td>
+                  <td class="num">${r.n.toLocaleString('fr-FR')}</td>
+                  <td class="num">${r.mean_score.toFixed(3)}</td>
+                  <td><div class="bar-cell" style="--pct:${(r.mean_score / maxScore * 100).toFixed(0)}%">${(r.mean_score * 100).toFixed(1)}%</div></td>
+                  <td class="num">${r.high_risk.toLocaleString('fr-FR')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    function aggregate(rows, key) {
+      const map = new Map();
+      for (const r of rows) {
+        const k = r[key];
+        if (!map.has(k)) map.set(k, { key: k, total: 0, churned: 0 });
+        const e = map.get(k);
+        e.total   += r.total_customers   || 0;
+        e.churned += r.churned_customers || 0;
+      }
+      return [...map.values()].map(e => ({ ...e, churn_rate: e.total ? e.churned / e.total : 0 }));
+    }
+    function weightedAvg(rows, valueKey, weightKey) {
+      let num = 0, den = 0;
+      for (const r of rows) {
+        num += (r[valueKey] || 0) * (r[weightKey] || 0);
+        den += r[weightKey] || 0;
+      }
+      return den ? num / den : 0;
+    }
+    function renderBar(canvasId, labels, data, label) {
+      if (chartInstances[canvasId]) chartInstances[canvasId].destroy();
+      const ctx = document.getElementById(canvasId);
+      chartInstances[canvasId] = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label, data,
+            backgroundColor: currentOp.color + 'cc',
+            borderColor: currentOp.color,
+            borderWidth: 2, borderRadius: 6,
+          }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+            x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+          },
+        },
+      });
+    }
+
+    // =========================================================================
+    // Boot
+    // =========================================================================
+    renderLogin();
+    const saved = localStorage.getItem('telecom_op');
+    if (saved) {
+      const op = OPERATORS.find(o => o.id === saved);
+      if (op) { currentOp = op; showDashboard(); }
+    }
+  </script>
+</body>
+</html>
